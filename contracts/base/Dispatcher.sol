@@ -279,6 +279,17 @@ abstract contract Dispatcher is
                     // should only call modifyLiquidities() to mint
                     _checkV4PositionManagerCall(inputs);
                     (success, output) = address(V4_POSITION_MANAGER).call{value: address(this).balance}(inputs);
+                } else if (command == Commands.V2_MINT) {
+                    // equivalent: abi.decode(inputs, (address, address))
+                    address pair;
+                    address recipient;
+
+                    assembly {
+                        pair := calldataload(inputs.offset)
+                        recipient := calldataload(add(inputs.offset, 0x20))
+                    }
+
+                    v2Mint(pair, recipient);
                 } else {
                     // placeholder area for commands 0x15-0x20
                     revert InvalidCommandType(command);

@@ -95,4 +95,11 @@ abstract contract V2SwapRouter is UniswapImmutables, Permit2Payments {
         payOrPermit2Transfer(path[0], payer, firstPair, amountIn);
         _v2Swap(path, recipient, firstPair);
     }
+
+    /// @notice Performs a Uniswap V2 liquidity position mint.
+    /// @param pair Pair contract to mint.
+    /// @param recipient The recipient of the liquidity tokens.
+    function v2Mint(address pair, address recipient) internal {
+        IUniswapV2Pair(pair).mint(recipient);
+    }
 }

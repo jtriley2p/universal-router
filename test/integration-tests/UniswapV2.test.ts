@@ -1,9 +1,10 @@
 import type { Contract } from '@ethersproject/contracts'
-import { Pair } from '@uniswap/v2-sdk'
+import { computePairAddress, FACTORY_ADDRESS, Pair } from '@uniswap/v2-sdk'
 import { expect } from './shared/expect'
 import { BigNumber } from 'ethers'
 import { IPermit2, UniversalRouter } from '../../typechain'
 import { abi as TOKEN_ABI } from '../../artifacts/solmate/src/tokens/ERC20.sol/ERC20.json'
+import { abi as PAIR_ABI } from '../../artifacts/@uniswap/v2-core/contracts/interfaces/IUniswapV2Pair.sol/IUniswapV2Pair.json'
 import { resetFork, WETH, DAI, USDC, PERMIT2 } from './shared/mainnetForkHelpers'
 import {
   ADDRESS_THIS,
@@ -24,7 +25,6 @@ import { RoutePlanner, CommandType } from './shared/planner'
 import hre from 'hardhat'
 import { executeRouter } from './shared/executeRouter'
 import { getPermitSignature, PermitSingle } from './shared/protocolHelpers/permit2'
-import { ADDRESS_ZERO } from '@uniswap/v3-sdk'
 const { ethers } = hre
 
 describe('Uniswap V2 Tests:', () => {
@@ -35,6 +35,7 @@ describe('Uniswap V2 Tests:', () => {
   let daiContract: Contract
   let wethContract: Contract
   let usdcContract: Contract
+  let pairDaiWethContract: Contract
   let planner: RoutePlanner
 
   const amountIn: BigNumber = expandTo18DecimalsBN(5)
@@ -50,6 +51,7 @@ describe('Uniswap V2 Tests:', () => {
     daiContract = new ethers.Contract(DAI.address, TOKEN_ABI, bob)
     wethContract = new ethers.Contract(WETH.address, TOKEN_ABI, bob)
     usdcContract = new ethers.Contract(USDC.address, TOKEN_ABI, bob)
+    pairDaiWethContract = new ethers.Contract(Pair.getAddress(DAI, WETH), PAIR_ABI, bob)
     permit2 = PERMIT2.connect(bob) as IPermit2
     router = (await deployUniversalRouter(bob.address)) as UniversalRouter
     planner = new RoutePlanner()
@@ -310,6 +312,39 @@ describe('Uniswap V2 Tests:', () => {
         usdcContract
       )
       expect(wethBalanceAfter.sub(wethBalanceBefore)).to.be.gt(minAmountOut)
+    })
+
+    it('completes a V2 swap-and-add operation', async () => {
+        const minAmountOut = expandTo18DecimalsBN(0.0001)
+
+        planner.addCommand(CommandType.V2_SWAP_EXACT_IN, [
+            router.address,
+            amountIn,
+            minAmountOut,
+            [DAI.address, WETH.address],
+            SOURCE_MSG_SENDER,
+        ])
+
+        planner.addCommand(CommandType.SWEEP, [WETH.address, pairDaiWethContract.address, minAmountOut])
+
+        planner.addCommand(CommandType.PERMIT2_TRANSFER_FROM, [DAI.address, pairDaiWethContract.address, amountIn])
+
+        planner.addCommand(CommandType.V2_MINT, [pairDaiWethContract.address, MSG_SENDER])
+
+        const { wethBalanceBefore, wethBalanceAfter, daiBalanceBefore, daiBalanceAfter } = await executeRouter(
+            planner,
+            bob,
+            router,
+            wethContract,
+            daiContract,
+            usdcContract,
+        )
+
+        const pairBalance = await pairDaiWethContract.balanceOf(MSG_SENDER)
+
+        expect(wethBalanceBefore).to.eq(wethBalanceAfter)
+        expect(daiBalanceBefore.sub(daiBalanceAfter)).to.eq(amountIn.add(amountIn))
+        expect(pairBalance).to.be.gt(BigNumber.from(0))
     })
   })
 
